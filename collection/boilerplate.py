@@ -2,6 +2,10 @@
 
   python collection/boilerplate.py            # dry run: computes and writes the report, DB unchanged
   python collection/boilerplate.py --apply    # backs up the DB, writes body_clean and the metrics
+  python collection/boilerplate.py --apply --judge   # also turns successes into failures by config boilerplate.judge:
+      clean body without 'hormuz' -> boilerplate_only_hormuz, else under min_words -> too_short_after_clean.
+      Not judged: domains under judge.min_domain_successes (boilerplate_scope judgement_skipped_small_domain)
+      and judge.exempt_domains (judgement_skipped_exempt). Only success -> failed; logged in rejudge_log.
 
 For every domain (domain_key) with >= `min_domain_successes` successes, a line (stripped, counted once per
 article) that appears in >= `line_min_share` of that domain's successes is a common block line and is removed.
@@ -49,7 +53,11 @@ def hormuz_context(body: str, n: int) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true", help="write body_clean and metrics to the DB (after a backup)")
+    ap.add_argument("--judge", action="store_true",
+                    help="with --apply: turn successes into failures by the body_clean rules in config boilerplate.judge")
     args = ap.parse_args()
+    if args.judge and not args.apply:
+        ap.error("--judge needs --apply")
     cfg = load_config()
     bc = cfg["postprocess"]["boilerplate"]
     out = project_path(cfg["output_dir"])
@@ -91,6 +99,18 @@ def main() -> None:
     a["clean_under_min_words"] = a["clean_word_count"] < bc["unique_min_words"]
     lines = pd.DataFrame(line_rows)
 
+    # ---- verdicts on body_clean (config boilerplate.judge); small and exempt domains are not judged
+    jc = bc["judge"]
+    exempt = a["domain_key"].map(lambda d: any(d == x or d.endswith("." + x) for x in jc["exempt_domains"]))
+    small = (a["boilerplate_scope"] == "domain") & (a["domain_successes"] < jc["min_domain_successes"])
+    a.loc[small, "boilerplate_scope"] = "judgement_skipped_small_domain"
+    a.loc[(a["boilerplate_scope"] == "domain") & exempt, "boilerplate_scope"] = "judgement_skipped_exempt"
+    judged = a["boilerplate_scope"] == "domain"
+    a["new_failure"] = ""
+    a.loc[judged & a["clean_under_min_words"], "new_failure"] = jc["too_short_reason"]
+    a.loc[judged & (a["clean_hormuz_count"] == 0), "new_failure"] = jc["no_hormuz_reason"]  # takes precedence
+    changes = a[a["new_failure"] != ""]
+
     if args.apply:
         backup = out / f"collection.before_boilerplate_{ts}.sqlite3"
         src, dst = sqlite3.connect(db), sqlite3.connect(backup)
@@ -107,8 +127,19 @@ def main() -> None:
                           "WHERE article_id=?",
                           [(r.boilerplate_scope, float(r.boilerplate_ratio), int(r.clean_word_count), int(r.clean_hormuz_count),
                             r.article_id) for r in a.itertuples()])
+            if args.judge:
+                at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                c.execute("CREATE TABLE IF NOT EXISTS rejudge_log (article_id TEXT, at TEXT, old_status TEXT, old_reason TEXT, "
+                          "new_status TEXT, new_reason TEXT, judged_with TEXT)")
+                for r in changes.itertuples():
+                    c.execute("UPDATE attempts SET extract_status='failed', failure_reason=? WHERE article_id=? "
+                              "AND extract_status='success'", (r.new_failure, r.article_id))
+                    c.execute("INSERT INTO rejudge_log VALUES (?,?,?,?,?,?,?)",
+                              (r.article_id, at, "success", None, "failed", r.new_failure, "boilerplate_judge"))
             c.execute("COMMIT")
-        store.event("boilerplate", "boilerplate", json.dumps({"backup": backup.name, "articles": len(a), **bc}))
+        store.event("boilerplate", "boilerplate", json.dumps({"backup": backup.name, "articles": len(a),
+                                                              "judged_failures": len(changes) if args.judge else 0,
+                                                              **{k: v for k, v in bc.items() if k != "judge"}, "judge": jc}))
 
     rep = out / "reports"
     rep.mkdir(exist_ok=True)
@@ -116,7 +147,7 @@ def main() -> None:
     lines.to_csv(rep / f"boilerplate_{ts}_lines.csv", index=False, encoding="utf-8-sig")
 
     # ---------------- report
-    dm = a[a["boilerplate_scope"] == "domain"]
+    dm = a[a["boilerplate_scope"] != "too_few_articles"]  # body_clean computed at domain level (judged or not)
     seed = cfg["sampling"]["random_seed"]
 
     def by_domain(flag: str) -> pd.DataFrame:
@@ -141,10 +172,20 @@ def main() -> None:
     long_sent = ln[(ln["line_words"] >= bc["check_removed_line_min_words"]) & ln["sentence_like"]]
     hz_lines = ln[ln["has_hormuz"]]
     high = dom_sum[dom_sum["median_ratio"] >= bc["check_high_ratio"]].sort_values("successes", ascending=False)
-    ratio_q = a.loc[a["boilerplate_scope"] == "domain", "boilerplate_ratio"].quantile([.25, .5, .75, .9, .99]).round(3)
+    ratio_q = dm["boilerplate_ratio"].quantile([.25, .5, .75, .9, .99]).round(3)
+    scope_tab = a["boilerplate_scope"].value_counts().rename_axis("boilerplate_scope").reset_index(name="articles")
+    ch_dom = (changes.groupby(["domain_key", "new_failure"]).size().unstack(fill_value=0)
+              .assign(total=lambda d: d.sum(axis=1)).sort_values("total", ascending=False).reset_index()) if len(changes) else pd.DataFrame()
 
-    L = ["# 도메인 전체 공통 블록 제거 (body_clean, 판정 변경 없음, 네트워크 미사용)", "",
-         f"- 모드: **{'적용(--apply)' if args.apply else '시험 계산(DB 변경 없음)'}**",
+    L = ["# 도메인 전체 공통 블록 제거 (body_clean, 네트워크 미사용)", "",
+         f"- 모드: **{'적용(--apply)' if args.apply else '시험 계산(DB 변경 없음)'}**"
+         + (f", **정제 본문 기준 재판정(--judge)**" if args.judge else ", 판정 변경 없음"),
+         "", "## 0. 정제 본문 기준 판정 " + ("(DB 반영)" if args.judge else "(적용하면 바뀔 건, DB 미반영)"), "",
+         f"- 판정 대상: 성공 {jc['min_domain_successes']}건 이상 도메인, 예외 {jc['exempt_domains']} 제외. "
+         f"정제 후 hormuz 없음 → `{jc['no_hormuz_reason']}`, 그렇지 않고 {jc['min_words']}단어 미만 → `{jc['too_short_reason']}`",
+         f"- 성공 → 실패: **{len(changes):,}건** "
+         + str(changes["new_failure"].value_counts().to_dict() if len(changes) else {}), "",
+         md(scope_tab), "", "### 도메인별", "", md(ch_dom) if len(ch_dom) else "(없음)", "",
          f"- 기준: 성공 {bc['min_domain_successes']}건 이상 도메인에서 기사 {int(bc['line_min_share'] * 100)}% 이상에 똑같이 나오는 줄(앞뒤 공백 제거, 기사당 1회) = 공통 블록",
          f"- 성공 {len(a):,}건 중 도메인 단위 계산 **{len(dm):,}건** (도메인 {dm['domain_key'].nunique():,}개), "
          f"성공 {bc['min_domain_successes']}건 미만 도메인이라 body_clean = body: **{int((a['boilerplate_scope'] == 'too_few_articles').sum()):,}건** "

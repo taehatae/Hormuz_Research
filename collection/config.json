@@ -14,7 +14,7 @@
     "wn.com", "msn.com", "yahoo.com", "newsbreak.com", "headtopics.com",
     "ground.news", "dailyhunt.in", "custommapposter.com", "news-pravda.com", "biztoc.com",
     "briefingwire.com", "newsy-today.com", "bitget.com", "aol.com", "poncacitynews.com", "theava.com", "whatfinger.com",
-    "archynewsy.com", "world-today-news.com", "aol.co.uk"
+    "archynewsy.com", "world-today-news.com", "aol.co.uk", "phemex.com", "beforeitsnews.com"
   ],
   "publisher_type": {"vietnam.vn": "republisher"},
 
@@ -127,7 +127,15 @@
       "examples_n": 5,
       "context_sentences": 1,
       "check_removed_line_min_words": 15,
-      "check_high_ratio": 0.8
+      "check_high_ratio": 0.8,
+      "judge": {
+        "_note": "verdicts on body_clean (boilerplate.py --judge): success -> failed when the clean body has no hormuz or is too short",
+        "min_domain_successes": 10,
+        "exempt_domains": ["maersk.com", "babel.ua"],
+        "no_hormuz_reason": "boilerplate_only_hormuz",
+        "too_short_reason": "too_short_after_clean",
+        "min_words": 100
+      }
     },
     "long_doc": {
       "min_words": 10000,
@@ -164,7 +172,16 @@
       "wikidata_user_agent": "HormuzNewsResearchBot/0.3 (academic text-mining research; https://github.com/taehatae/Hormuz_Research)",
       "wikidata_batch_domains": 100,
       "wikidata_url_variants_per_domain": 8,
-      "wikidata_pause_sec": 2
+      "wikidata_pause_sec": 2,
+    "wikidata_timeout_sec": [10, 90],
+    "wikidata_max_retries": 3,
+    "wikidata_backoff_sec": 10,
+    "output_subdir": "country",
+    "wikidata_parent_not_assigned": ["substack.com", "beehiiv.com", "blogspot.com", "wordpress.com", "medium.com",
+                                     "tumblr.com", "ghost.io", "github.io", "wixsite.com", "weebly.com", "un.org"],
+    "target_min_articles": [300, 500],
+    "rate_min_requests_per_domain": 5,
+    "top_countries_n": 30
     }
   },
 

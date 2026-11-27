@@ -130,8 +130,14 @@ def main() -> None:
     bodies = pd.read_sql("SELECT a.article_id, b.body FROM attempts a JOIN bodies b USING(article_id) "
                          "WHERE a.extract_status='success'", con).set_index("article_id")["body"]
     nd = pd.read_csv(out / "postprocess" / "near_duplicate_groups.csv", usecols=["article_id", "near_dup_group_id"])
-    wb = wrong_body_candidates(nd, s, bodies, rc)
-    wb_fail = wb[wb["fail"]] if len(wb) else wb
+    # earlier repeated_wrong_body failures stay in the group base, so re-running gives the same result
+    prev_wb = att[(att["failure_reason"] == "repeated_wrong_body") & ~att["article_id"].isin(ex_ids)].set_index("article_id")
+    if len(prev_wb):
+        bodies = pd.concat([bodies, pd.read_sql(
+            "SELECT a.article_id, b.body FROM attempts a JOIN bodies b USING(article_id) "
+            "WHERE a.failure_reason='repeated_wrong_body'", con).set_index("article_id")["body"]])
+    wb = wrong_body_candidates(nd, pd.concat([s, prev_wb]), bodies, rc)
+    wb_fail = wb[wb["fail"] & wb["article_id"].isin(s.index)] if len(wb) else wb
     s = s[~s.index.isin(set(wb_fail["article_id"]))]
 
     # ---- rule 4: long_doc_type (successes remaining after rules 1-2)

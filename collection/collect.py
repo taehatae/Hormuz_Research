@@ -207,6 +207,8 @@ class Runner:
         self.stage_stats["requests_sent"] += int(rec.get("request_sent") or 0)
         self.stage_stats["fetch_ok"] += int(rec.get("fetch_status") == "ok")
         self.stage_stats["success"] += int(rec.get("extract_status") == "success")
+        # skips already decided by earlier results (written instantly while requests are still in flight)
+        self.stage_stats["carryover_skips"] += int(rec.get("failure_reason") in ("domain_skipped_after_failures", "domain_cap"))
         if inflight:  # skip records written by the dispatcher are not network outcomes
             self.window.append((int(rec.get("request_sent") or 0), int(rec.get("extract_status") == "success")))
             fs = rec.get("fetch_status")
@@ -219,10 +221,14 @@ class Runner:
         s = self.stage_stats
         if s["records"] < self.rc["anomaly_check_after"]:
             return None
-        if (s["records"] - s["requests_sent"]) / s["records"] > self.rc["anomaly_max_pre_request_skip_share"]:
-            return f"most records skipped before any request ({s['records'] - s['requests_sent']}/{s['records']})"
-        if s["fetch_ok"] < self.rc["anomaly_min_fetch_ok"]:
-            return f"no successful fetch in {s['records']} records"
+        # early checks ignore carry-over skips (known skipped/capped domains): on a resume they are written
+        # instantly and would otherwise look like 'everything blocked' before the first request returns
+        eff = s["records"] - s["carryover_skips"]
+        if eff >= self.rc["anomaly_check_after"]:
+            if (eff - s["requests_sent"]) / eff > self.rc["anomaly_max_pre_request_skip_share"]:
+                return f"most records skipped before any request ({eff - s['requests_sent']}/{eff}, carry-over skips excluded)"
+            if s["fetch_ok"] < self.rc["anomaly_min_fetch_ok"]:
+                return f"no successful fetch in {eff} records (carry-over skips excluded)"
         rc = self.rc
         if len(self.window) == self.window.maxlen:
             n = len(self.window)
