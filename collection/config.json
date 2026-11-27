@@ -12,8 +12,11 @@
 
   "excluded_domains": [
     "wn.com", "msn.com", "yahoo.com", "newsbreak.com", "headtopics.com",
-    "ground.news", "dailyhunt.in", "custommapposter.com", "news-pravda.com", "biztoc.com"
+    "ground.news", "dailyhunt.in", "custommapposter.com", "news-pravda.com", "biztoc.com",
+    "briefingwire.com", "newsy-today.com", "bitget.com", "aol.com", "poncacitynews.com", "theava.com", "whatfinger.com",
+    "archynewsy.com", "world-today-news.com", "aol.co.uk"
   ],
+  "publisher_type": {"vietnam.vn": "republisher"},
 
   "sampling": {
     "target_success_total": 50000,
@@ -106,6 +109,43 @@
     "review_domains": ["newsy-today.com", "briefingwire.com", "bitget.com", "indiavision.com",
                        "poncacitynews.com", "theava.com"],
     "review_examples_per_domain": 3,
+    "rules_20261127": {
+      "_note": "post-collection rules (apply_rules.py): exclusion list additions, publisher_type, repeated_wrong_body (rule S), long_doc_type",
+      "wrong_body_min_same_domain_group": 3,
+      "shared_line_min_share": 0.5,
+      "shared_line_min_members": 2,
+      "unique_min_words": 100,
+      "sample_domains": ["archynewsy.com", "world-today-news.com", "vietnam.vn"],
+      "sample_per_domain": 3
+    },
+    "boilerplate": {
+      "_note": "domain-wide common-block removal (boilerplate.py); body_clean only, verdicts unchanged",
+      "min_domain_successes": 5,
+      "line_min_share": 0.5,
+      "unique_min_words": 100,
+      "top_domains_n": 10,
+      "examples_n": 5,
+      "context_sentences": 1,
+      "check_removed_line_min_words": 15,
+      "check_high_ratio": 0.8
+    },
+    "long_doc": {
+      "min_words": 10000,
+      "filing_title": "\\b(10-Q|10-K|8-K|20-F|6-K|annual report|quarterly report|interim (financial )?report|financial (report|results|statements|review)|half[- ]year|MD&A|[1-4]Q\\d\\d|Q[1-4][ /]?20\\d\\d|(first|second|third|fourth)[- ]quarter|production results|group report|unaudited results|transmission of|reports .*results|results)\\b",
+      "filing_domains": ["marketscreener.com", "investegate.co.uk", "finanznachrichten.de", "wallstreet-online.de", "sec.gov"],
+      "filing_needs_title_on_other_domains": "\\b(10-Q|10-K|8-K|20-F|annual report|quarterly report|interim financial report|financial statements|MD&A|unaudited results)\\b",
+      "transcript_domains": ["rev.com"],
+      "transcript_pattern": "(/transcripts?/|\\btranscript\\b|full show|podcast)",
+      "link_list_title": "\\blinks\\b",
+      "link_list_min_short_line_share": 0.6,
+      "link_list_max_median_line_words": 8,
+      "short_line_words": 12,
+      "page_dump_pattern": "(\\blive\\b|live-updates|highlights|roundup|round-up|\\bweekly\\b|edition|digest|newsletter|today:|\\btop \\d+|\\bissue\\b|page \\d|pacnews|week ahead|/archives/\\d+$|/20\\d\\d/\\d\\d/\\d\\d/?$)",
+      "transcript_min_speaker_line_share": 0.25,
+      "transcript_min_lines": 30,
+      "article_min_median_line_words": 20,
+      "article_max_short_line_share": 0.35
+    },
     "top_domains_n": 30,
     "partial_body_min_words": 300,
     "partial_body_examples": 10,

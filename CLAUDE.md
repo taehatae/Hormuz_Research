@@ -13,7 +13,19 @@ NewsCatcher로 모은 기사 메타데이터(URL·제목·날짜·언론사 등)
 - **관련성**: 본문에 `hormuz`가 1회만 나와도 포함한다. 언급 횟수와 `title_has_hormuz`는 기록만 한다.
 - **국가**: "언론사 소재국" 기준. `nc_country`는 오류가 많으므로 후처리에서 별도로 검증한다.
 - **수집 공백(117일)**은 한계로 명시하고 진행한다. 보충 수집은 하지 않는다(`supplement_fetch.py`는 보존).
-- **사전 제외 도메인 목록**은 현재대로 유지한다.
+- **사전 제외 도메인 목록**: 본 실행 후 후처리 리포트를 보고 10개를 추가했다(2026-11-27, 아래 목록). 기존 성공 건은 `pre_excluded_domain`으로 바꾸고 데이터는 보존한다.
+  vietnam.vn은 유지하되 `publisher_type = republisher`로 표시한다(config `publisher_type`).
+- **같은 도메인 안 근사 중복 그룹**(같은 도메인 구성원 3건 이상): 그룹 공통 줄을 뺀 고유 본문이 100단어 미만이거나 hormuz가 공통 블록에만 있으면
+  `repeated_wrong_body`로 실패 처리하고, 하위 사유를 `failure_subreason`(unique_body_too_short / hormuz_only_in_boilerplate)에 기록한다(규칙 S).
+- **정제 본문**: 도메인 공통 블록을 뺀 본문을 `body_clean`(테이블 `bodies_clean`)에 따로 저장하고 원 본문 `body`는 그대로 둔다.
+  `boilerplate_ratio`(제거 단어 비율), `clean_word_count`, `clean_hormuz_count`, `boilerplate_scope`(domain / too_few_articles)를 기록한다.
+  성공 5건 이상 도메인에서 기사 절반 이상에 똑같이 나오는 줄을 공통 블록으로 본다(`python collection/boilerplate.py --apply`).
+  이 정제 본문으로 성공 판정을 다시 할지는 아직 정하지 않았다.
+- **보충 할당**은 제외 후 모집단으로 다시 계산한 주별 할당을 쓴다(이전 `plan/`은 `_archive/plan_before_20261127/`).
+- **목표 50,000건 확정**(늘리지 않음). 제외·기준 변경으로 줄어든 만큼만 같은 주에서 보충한다.
+- **여러 도메인에 걸친 근사 중복**(통신사 재게재 등)은 그룹 ID 표시만 하고 삭제·실패 처리하지 않는다.
+- **1만 단어 초과 성공 건**은 판정을 바꾸지 않고 `long_doc_type`(transcript / filing / link_list / page_dump / article / other)만 자동 분류해 기록한다.
+- **성공하다가 차단된 도메인 12개**(investing.com 계열 등)는 재시도하지 않는다.
 - **예정된 분석**: 국가별 보도 차이 비교, 토픽 모델링.
 
 ## 원칙
@@ -33,6 +45,11 @@ NewsCatcher로 모은 기사 메타데이터(URL·제목·날짜·언론사 등)
 - **커밋하는 파일에는 로컬 절대 경로(드라이브 문자나 사용자 홈 폴더로 시작하는 경로)를 쓰지 않고 프로젝트 기준 상대 경로를 쓴다.**
   커밋 전 검사 훅(`.githooks/pre-commit`: 로컬 사용자 경로, `.env`, 실제 API 키 값 차단)과 nbstripout(커밋할 때만 노트북 출력 제거)을 쓴다.
   새로 clone한 경우 `git config core.hooksPath .githooks`와 `nbstripout --install --attributes .gitattributes`로 다시 켠다.
+- **git 커밋과 push는 사용자가 직접 한다**(2026-11-27부터). Claude는 `git add`, `git commit`, `git push`를 하지 않는다(이전의 "커밋해" 지시도 무효).
+  작업 단위가 끝나 커밋하기 좋은 시점이면 다음을 정리해 알린다:
+  1. 커밋에 포함할 파일 목록(포함하면 안 되는 파일은 따로 표시)
+  2. 추천 커밋 메시지: Conventional Commits 형식(`feat/fix/docs/refactor/chore/data: 한 줄 요약`, 영어), 본문은 필요할 때만 2~3줄. Co-Authored-By 등 AI 표시 줄은 넣지 않는다.
+  3. 변경 성격이 여러 가지면 커밋을 나누는 방법
 - **NewsCatcher API에는 요청하지 않는다**(보충 수집 보류 중, 아래 참고). 사용자가 재개를 지시할 때만 요청한다.
 
 ## 폴더와 자료
@@ -72,7 +89,10 @@ nc_paid_content, nc_country, nc_source_name, nc_published_date_precision`
 
 ### 사전 제외 도메인 (재게시·애그리게이터·비뉴스)
 `wn.com, msn.com, yahoo.com, newsbreak.com, headtopics.com, ground.news, dailyhunt.in, custommapposter.com, news-pravda.com, biztoc.com`
++ 2026-11-27 추가: `briefingwire.com, newsy-today.com, bitget.com, aol.com, poncacitynews.com, theava.com, whatfinger.com,
+archynewsy.com, world-today-news.com, aol.co.uk`
 — 서브도메인 포함 접미사 매칭. 제외 건수와 도메인별 건수를 리포트에 남긴다.
+수집 후 추가한 도메인은 `python collection/apply_rules.py --apply`로 반영한다(DB 백업, 변경 내역은 `rejudge_log`, 결과는 `reports/rules_20261127_<UTC>.md`).
 
 ### 표본 할당
 - 목표 성공 50,000건. 층 2개(`published_date` UTC 날짜 기준):
@@ -115,7 +135,7 @@ nc_paid_content, nc_country, nc_source_name, nc_published_date_precision`
   `title_has_hormuz`(NewsCatcher 제목에 "hormuz" 포함) — 모두 대소문자 무시,
   `sentence_count`, `title_body_overlap`(제목 단어 중 본문 첫 100단어에 나오는 비율), `body_near_title`(본문이 제목과 거의 같음),
   `non_alpha_ratio`(공백 제외 문자 중 알파벳·숫자·일반 구두점이 아닌 비율), `over_10000_words`, `code_token_density`,
-  `paywall_share`, `boilerplate_share`, `page_type_suspect`.
+  `paywall_share`, `boilerplate_share`, `page_type_suspect`, `long_doc_type`(1만 단어 초과 성공 건만, 규칙은 config `postprocess.long_doc`).
 - 성공 기준을 바꾸면 저장된 HTML로 다시 판정한다(`python collection/rejudge.py`, 실행 전 DB 백업, 변경 내역은 `rejudge_log`).
   관련성(호르무즈 언급 횟수·제목 포함)은 성공 기준이 아니라 분석 단계 변수다.
 
@@ -126,7 +146,7 @@ nc_paid_content, nc_country, nc_source_name, nc_published_date_precision`
   body_sha1, stratum, date, domain, attempted_at` + 위의 기록용 품질 지표
 - `failure_reason` 예: `http_403, http_404, cloudflare_challenge, paywall, timeout, non_article_page, code_or_markup, boilerplate_only,
   too_short, partial_body, no_hormuz, not_english, exact_duplicate, robots_disallow, domain_skipped_after_failures, domain_cap,
-  pre_excluded_domain`(수집 후 사전 제외 목록에 추가된 도메인)
+  pre_excluded_domain`(수집 후 사전 제외 목록에 추가된 도메인), `repeated_wrong_body`(같은 도메인 근사 중복 그룹 규칙 S, 하위 사유는 `failure_subreason`)
 - 최종 CSV: 원본 컬럼 + `body, body_word_count`, 품질 지표, `extractor_version, extracted_at`,
   `collection_gap_day, collection_gap_type, nc_published_date_precision`.
 

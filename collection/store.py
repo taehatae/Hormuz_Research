@@ -15,6 +15,8 @@ ATTEMPT_COLUMNS = [
     "hormuz_mention_count", "strait_of_hormuz_count",
     "title_has_hormuz", "page_type_suspect", "sentence_count", "title_body_overlap", "body_near_title",
     "non_alpha_ratio", "over_10000_words", "code_token_density", "judged_with",
+    "long_doc_type", "failure_subreason", "publisher_type",
+    "boilerplate_scope", "boilerplate_ratio", "clean_word_count", "clean_hormuz_count",
 ]
 
 SCHEMA = f"""
