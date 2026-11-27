@@ -20,7 +20,10 @@ NewsCatcher로 모은 기사 메타데이터(URL·제목·날짜·언론사 등)
 - **정제 본문**: 도메인 공통 블록을 뺀 본문을 `body_clean`(테이블 `bodies_clean`)에 따로 저장하고 원 본문 `body`는 그대로 둔다.
   `boilerplate_ratio`(제거 단어 비율), `clean_word_count`, `clean_hormuz_count`, `boilerplate_scope`(domain / too_few_articles)를 기록한다.
   성공 5건 이상 도메인에서 기사 절반 이상에 똑같이 나오는 줄을 공통 블록으로 본다(`python collection/boilerplate.py --apply`).
-  이 정제 본문으로 성공 판정을 다시 할지는 아직 정하지 않았다.
+  **정제 본문 기준 판정**(2026-11-27 확정, `python collection/boilerplate.py --apply --judge`): 정제 후 hormuz가 없으면 `boilerplate_only_hormuz`,
+  그렇지 않고 100단어 미만이면 `too_short_after_clean`으로 실패 처리한다. 성공 10건 미만 도메인(`boilerplate_scope = judgement_skipped_small_domain`)과
+  정형 문구가 실제 본문인 예외 도메인(config `boilerplate.judge.exempt_domains`: maersk.com, babel.ua → `judgement_skipped_exempt`)은 판정하지 않는다.
+  보충 수집으로 새로 성공한 기사에도 같은 기준을 적용한다(보충 → 공통 블록 재계산·판정 → 부족하면 다시 보충).
 - **보충 할당**은 제외 후 모집단으로 다시 계산한 주별 할당을 쓴다(이전 `plan/`은 `_archive/plan_before_20261127/`).
 - **목표 50,000건 확정**(늘리지 않음). 제외·기준 변경으로 줄어든 만큼만 같은 주에서 보충한다.
 - **여러 도메인에 걸친 근사 중복**(통신사 재게재 등)은 그룹 ID 표시만 하고 삭제·실패 처리하지 않는다.
@@ -48,7 +51,8 @@ NewsCatcher로 모은 기사 메타데이터(URL·제목·날짜·언론사 등)
 - **git 커밋과 push는 사용자가 직접 한다**(2026-11-27부터). Claude는 `git add`, `git commit`, `git push`를 하지 않는다(이전의 "커밋해" 지시도 무효).
   작업 단위가 끝나 커밋하기 좋은 시점이면 다음을 정리해 알린다:
   1. 커밋에 포함할 파일 목록(포함하면 안 되는 파일은 따로 표시)
-  2. 추천 커밋 메시지: Conventional Commits 형식(`feat/fix/docs/refactor/chore/data: 한 줄 요약`, 영어), 본문은 필요할 때만 2~3줄. Co-Authored-By 등 AI 표시 줄은 넣지 않는다.
+  2. 추천 커밋 메시지: Conventional Commits 형식(`feat/fix/docs/refactor/chore/data: 한 줄 요약`). **접두어만 영어, 요약과 본문은 한글**.
+     본문은 필요할 때만 2~3줄. Co-Authored-By 등 AI 표시 줄은 넣지 않는다.
   3. 변경 성격이 여러 가지면 커밋을 나누는 방법
 - **NewsCatcher API에는 요청하지 않는다**(보충 수집 보류 중, 아래 참고). 사용자가 재개를 지시할 때만 요청한다.
 
@@ -90,7 +94,8 @@ nc_paid_content, nc_country, nc_source_name, nc_published_date_precision`
 ### 사전 제외 도메인 (재게시·애그리게이터·비뉴스)
 `wn.com, msn.com, yahoo.com, newsbreak.com, headtopics.com, ground.news, dailyhunt.in, custommapposter.com, news-pravda.com, biztoc.com`
 + 2026-11-27 추가: `briefingwire.com, newsy-today.com, bitget.com, aol.com, poncacitynews.com, theava.com, whatfinger.com,
-archynewsy.com, world-today-news.com, aol.co.uk`
+archynewsy.com, world-today-news.com, aol.co.uk, phemex.com, beforeitsnews.com`
+(beforeitsnews.com은 사용자가 직접 글을 올리는 플랫폼 "People Powered News", Citizen Journalist·Contributor profile 표시로 확인)
 — 서브도메인 포함 접미사 매칭. 제외 건수와 도메인별 건수를 리포트에 남긴다.
 수집 후 추가한 도메인은 `python collection/apply_rules.py --apply`로 반영한다(DB 백업, 변경 내역은 `rejudge_log`, 결과는 `reports/rules_20261127_<UTC>.md`).
 
@@ -146,7 +151,8 @@ archynewsy.com, world-today-news.com, aol.co.uk`
   body_sha1, stratum, date, domain, attempted_at` + 위의 기록용 품질 지표
 - `failure_reason` 예: `http_403, http_404, cloudflare_challenge, paywall, timeout, non_article_page, code_or_markup, boilerplate_only,
   too_short, partial_body, no_hormuz, not_english, exact_duplicate, robots_disallow, domain_skipped_after_failures, domain_cap,
-  pre_excluded_domain`(수집 후 사전 제외 목록에 추가된 도메인), `repeated_wrong_body`(같은 도메인 근사 중복 그룹 규칙 S, 하위 사유는 `failure_subreason`)
+  pre_excluded_domain`(수집 후 사전 제외 목록에 추가된 도메인), `repeated_wrong_body`(같은 도메인 근사 중복 그룹 규칙 S, 하위 사유는 `failure_subreason`),
+  `boilerplate_only_hormuz`, `too_short_after_clean`(정제 본문 기준 판정)
 - 최종 CSV: 원본 컬럼 + `body, body_word_count`, 품질 지표, `extractor_version, extracted_at`,
   `collection_gap_day, collection_gap_type, nc_published_date_precision`.
 
@@ -182,13 +188,17 @@ archynewsy.com, world-today-news.com, aol.co.uk`
    - 1시간마다 층별·주별 충족률과 누적 성공률을 `body_collection_v3/logs/main_progress.log`에 기록한다.
    - 이상 징후가 보이면 자동으로 멈추고 `events`에 기록한다(기준은 config `runs.anomaly_*`): 최근 구간 성공률 급락,
      대부분 요청 전 차단, 연속 네트워크 오류, 디스크 여유 공간 부족. 원인을 확인한 뒤 같은 명령으로 이어서 실행한다.
+     초기 누적 검사(요청 전 건너뜀 비중·fetch 성공 없음)는 이전 결과로 이미 정해진 건너뛰기(`domain_skipped_after_failures`, `domain_cap`)를 빼고 센다
+     (재개 직후 이 기록들이 요청보다 먼저 쌓여 오판하던 문제, 2026-11-27 수정).
 5. **후처리 리포트**(`--stage report`, 네트워크 미사용) **[승인 대기]**
    - 근사 중복(MinHash 등, 통신사 재게재) 그룹 탐지. 삭제하지 않고 그룹 ID만 부여한다. 처리 방식은 결과를 보고 정한다.
    - 최종 분포: 층별·주별·월별, 도메인 수와 상위 도메인 점유율, `nc_country`(참고), `collection_gap_type`별 분포.
      원 모집단 분포와 비교하고, 할당 부족 날짜를 보여 준다.
    - 실패 사유 집계, 자동 제외된 도메인과 그 도메인의 원 모집단 내 비중.
    - **국가 검증**: 최종 표본에서 기사 수 기준 상위 도메인(누적 약 80%)의 언론사 소재국 검증 목록을 만들고 `nc_country`와 대조한다.
-     검증 방법은 그 단계에서 정한다.
+     검증 방법(확정): 1단계 ccTLD(범용 ccTLD 제외) → 2단계 Wikidata(공식 웹사이트 P856 일치, 국가 P17 → P495 → 본사 P159의 P17,
+     국가가 여러 개면 배정하지 않음) → 3단계 수작업(미확인 상위 200개). `python collection/country.py --stage wikidata|report`,
+     결과는 `body_collection_v3/country/`. Wikidata 요청에만 config `wikidata_user_agent`를 쓴다.
    - 의심 도메인 검토 목록: 성공 상위 30개 도메인과 지정 도메인의 기사 예시(제목, 본문 앞 300자).
    - `partial_body` 중 본문 300단어 이상 예시, `over_10000_words` 성공 건 전체 목록.
    - 도메인 제외·기준 변경으로 50,000건 아래로 내려갈 때 같은 주에서 보충 수집하는 방법(근사 중복 제거로 줄어드는 것은 보충 대상 아님).
